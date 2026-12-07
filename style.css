@@ -1,101 +1,129 @@
+
 * {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  font-family: "Microsoft Yahei", sans-serif;
 }
+
+html,
 body {
-  background: #080c20;
-  color: #fff;
-  min-height: 100vh;
-  padding: 20px;
-}
-.container {
-  max-width: 1300px;
-  margin: 0 auto;
-}
-.header-panel {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: rgba(22, 34, 70, 0.7);
-  border-radius: 12px;
-  padding: 16px 24px;
-  margin-bottom: 16px;
-  border: 1px solid rgba(100,140,255,0.25);
-}
-.title-wrap h2 {
-  font-size: 22px;
-  color: #ffe8a8;
-  margin-bottom: 6px;
-}
-.title-wrap p {
-  font-size: 14px;
-  color: #b8c8f0;
-}
-.tip-right {
-  color: #ffe8a8;
-  font-size:14px;
-}
-.wrap-row{
-  display:flex;
-  gap:16px;
-}
-#p5CanvasWrap {
-  flex: 1;
-  background: linear-gradient(180deg, #070b22 0%, #141b40 100%);
-  border-radius: 12px;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  border: 1px solid rgba(100,140,255,0.25);
+  background: #eafffc;
+  font-family: Arial, sans-serif;
 }
-canvas {
-  display:block;
-  width:100%;
+
+#desktop {
+  display: block;
+  width: 100vw;
+  height: 100vh;
 }
-.cam-wrap{
-  width:320px;
-  background:#111836;
-  border-radius:12px;
-  padding:12px;
-  border:1px solid rgba(100,140,255,0.25);
-  position:relative;
+
+/* 摄像头预览 */
+.camera-panel {
+  position: fixed;
+  right: 15px;
+  bottom: 15px;
+  width: 190px;
+  z-index: 10;
+  padding: 7px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #9acac1;
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12);
 }
-.cam-wrap h4{
-  color:#ffe8a8;
-  margin-bottom:8px;
-  text-align:center;
-}
-#videoInput{
-  width:100%;
+
+#camera {
+  display: block;
+  width: 100%;
+  height: 125px;
+  object-fit: cover;
   transform: scaleX(-1);
+  background: #d9efeb;
+  border-radius: 6px;
 }
-#handCanvas{
-  width:100%;
-  height:calc(100% - 28px);
-  position:absolute;
-  top:28px;
-  left:12px;
-  transform: scaleX(-1);
+
+#startCamera {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px;
+  border: none;
+  border-radius: 5px;
+  background: #78bdb0;
+  color: white;
+  font-size: 13px;
+  cursor: pointer;
 }
-.control-panel {
-  margin-top:16px;
-  background: rgba(22, 34, 70, 0.7);
-  border-radius:12px;
-  padding:16px 24px;
-  border:1px solid rgba(100,140,255,0.25);
-  display:flex;
-  align-items:center;
-  gap:24px;
-  flex-wrap:wrap;
+
+#startCamera:hover {
+  background: #559f91;
 }
-.stage-info, .state-info {
-  color:#ffe8a8;
+
+#status {
+  padding-top: 5px;
+  text-align: center;
+  font-size: 11px;
+  color: #526c66;
 }
-#resetBtn {
-  padding: 8px 16px;
-  background: #c28a29;
-  border:none;
-  color:#fff;
-  border-radius:6px;
-  cursor:pointer;
+
+@media (max-width: 600px) {
+  .camera-panel {
+    width: 125px;
+    right: 8px;
+    bottom: 8px;
+  }
+
+  #camera {
+    height: 85px;
+  }
+}
+
+/* =========================
+   开始首页
+========================= */
+
+#startPage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #F4EEE5;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 9999;
+}
+
+.start-content {
+  text-align: center;
+}
+
+.start-content h1 {
+  color: #665447;
+  font-size: 36px;
+  margin-bottom: 15px;
+}
+
+.start-content p {
+  color: #917F70;
+  font-size: 15px;
+  margin-bottom: 30px;
+}
+
+#enterButton {
+  border: none;
+  background: #8D7563;
+  color: white;
+  padding: 14px 55px;
+  border-radius: 30px;
+  font-size: 18px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+#enterButton:hover {
+  background: #705A49;
+  transform: scale(1.05);
 }
