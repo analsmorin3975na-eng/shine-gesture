@@ -1,4 +1,3 @@
-
 import {
   FilesetResolver,
   HandLandmarker
@@ -311,57 +310,76 @@ enterButton.addEventListener("click", () => {
 });
 
 // =====================================
-// 7. 识别手指状态
+// 7. 识别手指状态（关节角度 + 防误判）
 // =====================================
 
-function getHandState(hand) {
-  const wrist = hand[0];
+// 计算三个关节点形成的角度
+// 手指伸直时角度接近 180 度，弯曲时角度变小
+function getFingerAngle(mcp, pip, tip) {
+  const ax = mcp.x - pip.x;
+  const ay = mcp.y - pip.y;
+  const az = (mcp.z || 0) - (pip.z || 0);
 
-  const fingerPairs = [
-    [8, 6],    // 食指
-    [12, 10],  // 中指
-    [16, 14],  // 无名指
-    [20, 18]   // 小指
+  const bx = tip.x - pip.x;
+  const by = tip.y - pip.y;
+  const bz = (tip.z || 0) - (pip.z || 0);
+
+  const dot = ax * bx + ay * by + az * bz;
+  const lenA = Math.hypot(ax, ay, az);
+  const lenB = Math.hypot(bx, by, bz);
+
+  if (lenA === 0 || lenB === 0) return 0;
+
+  const cos = clamp(dot / (lenA * lenB), -1, 1);
+  return Math.acos(cos) * 180 / Math.PI;
+}
+
+function getHandState(hand) {
+  // 每根手指的 MCP、PIP、TIP 关节点
+  const fingerJoints = [
+    [5, 6, 8],    // 食指
+    [9, 10, 12],  // 中指
+    [13, 14, 16], // 无名指
+    [17, 18, 20]  // 小指
   ];
 
-  const extended = fingerPairs.map(([tip, joint]) => {
-    return distance(hand[tip], wrist) >
-      distance(hand[joint], wrist) * 1.12;
-  });
+  const angles = fingerJoints.map(([mcp, pip, tip]) =>
+    getFingerAngle(hand[mcp], hand[pip], hand[tip])
+  );
+
+  // 使用两个阈值，中间留出缓冲区，减少识别抖动
+  const STRAIGHT_ANGLE = 155;
+  const BENT_ANGLE = 125;
+
+  const extended = angles.map(angle => angle >= STRAIGHT_ANGLE);
+  const bent = angles.map(angle => angle <= BENT_ANGLE);
 
   const extendedCount = extended.filter(Boolean).length;
+  const bentCount = bent.filter(Boolean).length;
 
-  // 食指是否伸直
   const indexExtended = extended[0];
+  const otherExtendedCount = extended.slice(1).filter(Boolean).length;
 
-  // 其他三根手指伸直的数量
-  const otherExtendedCount = extended
-    .slice(1)
-    .filter(Boolean).length;
-
-  // ---------------------------------
-  // 食指戳击识别
-  // ---------------------------------
-
+  // 食指指向：食指明确伸直，其他手指不能全部伸直
   const pointing =
-    indexExtended && otherExtendedCount <= 1;
+    indexExtended &&
+    otherExtendedCount <= 1;
 
-  // ---------------------------------
-  // 手掌张开识别
-  // ---------------------------------
+  // 张开手掌：四根手指都明确伸直
+  const openPalm = extendedCount === 4;
 
-  const openPalm = extendedCount >= 4;
-
-  // ---------------------------------
-  // 握拳识别
-  // 关键修复：必须四根手指全部弯曲
-  // ---------------------------------
-
-  const fist = extendedCount === 0;
+  // 握拳：四根手指都明确弯曲
+  // 只要食指伸直或处于不确定角度，就不会判定为握拳
+  const fist =
+    bentCount === 4 &&
+    !indexExtended;
 
   let palmGesture = "partial";
 
-  if (openPalm) {
+  // 食指指向优先，不参与握拳/张掌状态
+  if (pointing) {
+    palmGesture = "partial";
+  } else if (openPalm) {
     palmGesture = "open";
   } else if (fist) {
     palmGesture = "fist";
@@ -369,7 +387,9 @@ function getHandState(hand) {
 
   return {
     hand,
+    angles,
     extended,
+    bent,
     extendedCount,
     pointing,
     palmGesture
