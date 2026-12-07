@@ -42,12 +42,18 @@ let spriteReady = false;
 const toy = {
   x: W * 0.52,
   y: H * 0.52,
-  scaleX: 1,
-  scaleY: 1,
+
+  // 握拳整体压缩
   squeeze: 0,
-  wobble: 0
+  targetSqueeze: 0,
+
+  // 弹跳变形
+  bounceY: 0,
+  bounceScaleX: 1,
+  bounceScaleY: 1
 };
 
+// 食指戳击状态
 const poke = {
   active: false,
   x: 0.5,
@@ -57,7 +63,7 @@ const poke = {
   radius: 0.17
 };
 
-// 小手光标
+// 食指光标
 const handCursor = {
   visible: false,
   initialized: false,
@@ -65,6 +71,16 @@ const handCursor = {
   y: 0,
   targetX: 0,
   targetY: 0
+};
+
+// 手掌状态
+let lastPalmGesture = "unknown";
+
+// 弹跳动画
+const bounce = {
+  active: false,
+  startTime: 0,
+  duration: 900
 };
 
 let toyDrawWidth = 0;
@@ -271,7 +287,7 @@ async function startCamera() {
     cameraStarted = true;
 
     startButton.textContent = "摄像头已开启";
-    statusText.textContent = "请伸出食指戳一戳捏捏";
+    statusText.textContent = "伸出食指戳击，或张开手掌再握拳";
 
     detectHands();
 
@@ -291,33 +307,77 @@ const startPage = document.getElementById("startPage");
 
 enterButton.addEventListener("click", () => {
   startPage.style.display = "none";
-
-  // 自动启动摄像头
   startCamera();
 });
 
 // =====================================
-// 7. 手部数据
+// 7. 识别手指状态
 // =====================================
 
 function getHandState(hand) {
-  const ratio =
-    distance(hand[4], hand[8]) /
-    Math.max(distance(hand[5], hand[17]), 0.001);
+  const wrist = hand[0];
 
-  const indexExtended =
-    distance(hand[8], hand[0]) >
-    distance(hand[6], hand[0]) * 1.12;
+  const fingerPairs = [
+    [8, 6],    // 食指
+    [12, 10],  // 中指
+    [16, 14],  // 无名指
+    [20, 18]   // 小指
+  ];
+
+  const extended = fingerPairs.map(([tip, joint]) => {
+    return distance(hand[tip], wrist) >
+      distance(hand[joint], wrist) * 1.12;
+  });
+
+  const extendedCount = extended.filter(Boolean).length;
+
+  // 食指是否伸直
+  const indexExtended = extended[0];
+
+  // 其他三根手指伸直的数量
+  const otherExtendedCount = extended
+    .slice(1)
+    .filter(Boolean).length;
+
+  // ---------------------------------
+  // 食指戳击识别
+  // ---------------------------------
+
+  const pointing =
+    indexExtended && otherExtendedCount <= 1;
+
+  // ---------------------------------
+  // 手掌张开识别
+  // ---------------------------------
+
+  const openPalm = extendedCount >= 4;
+
+  // ---------------------------------
+  // 握拳识别
+  // 关键修复：必须四根手指全部弯曲
+  // ---------------------------------
+
+  const fist = extendedCount === 0;
+
+  let palmGesture = "partial";
+
+  if (openPalm) {
+    palmGesture = "open";
+  } else if (fist) {
+    palmGesture = "fist";
+  }
 
   return {
     hand,
-    ratio,
-    indexExtended
+    extended,
+    extendedCount,
+    pointing,
+    palmGesture
   };
 }
 
 // =====================================
-// 8. 单指局部戳压
+// 8. 食指戳击位置判断
 // =====================================
 
 function handlePokeAtPosition(px, py) {
@@ -346,12 +406,20 @@ function handlePokeAtPosition(px, py) {
 }
 
 // =====================================
-// 9. 手势检测主循环
+// 9. 触发整体弹跳
+// =====================================
+
+function triggerBounce() {
+  bounce.active = true;
+  bounce.startTime = performance.now();
+}
+
+// =====================================
+// 10. 手势检测主循环
 // =====================================
 
 function detectHands() {
   if (!handLandmarker || video.readyState < 2) {
-    handCursor.visible = false;
     requestAnimationFrame(detectHands);
     return;
   }
@@ -367,26 +435,23 @@ function detectHands() {
 
     const result = handLandmarker.detectForVideo(video, now);
     const hands = result.landmarks || [];
+
     const states = hands.map(getHandState);
 
-    let foundIndex = false;
-    let rawX = 0;
-    let rawY = 0;
+    // ---------------------------------
+    // A. 食指识别
+    // ---------------------------------
 
-    for (const state of states) {
-      if (!state.indexExtended) continue;
+    const pointingHand = states.find(
+      state => state.pointing
+    );
 
-      const finger = state.hand[8];
+    if (pointingHand) {
+      const finger = pointingHand.hand[8];
 
-      rawX = (1 - finger.x) * W;
-      rawY = finger.y * H;
+      const rawX = (1 - finger.x) * W;
+      const rawY = finger.y * H;
 
-      foundIndex = true;
-      break;
-    }
-
-    if (foundIndex) {
-      // 第一次识别时直接定位，避免从左上角移动过来
       if (!handCursor.initialized) {
         handCursor.x = rawX;
         handCursor.y = rawY;
@@ -400,7 +465,6 @@ function detectHands() {
 
       handCursor.visible = true;
 
-      // 使用平滑后的光标位置判断戳击
       const poked = handlePokeAtPosition(
         handCursor.x,
         handCursor.y
@@ -411,20 +475,66 @@ function detectHands() {
         poke.targetStrength = 0;
       }
 
-      statusText.textContent = poked
-        ? "戳到了！软软的凹陷..."
-        : "移动小手，戳一戳捏捏";
-
     } else {
       handCursor.visible = false;
       handCursor.initialized = false;
 
       poke.active = false;
       poke.targetStrength = 0;
+    }
 
-      statusText.textContent = states.length
-        ? "请伸出食指"
-        : "请把手放进摄像头画面";
+    // ---------------------------------
+    // B. 手掌张开和握拳识别
+    // ---------------------------------
+
+    const palmState = states.find(
+      state =>
+        state.palmGesture === "open" ||
+        state.palmGesture === "fist"
+    );
+
+    if (palmState) {
+      const gesture = palmState.palmGesture;
+
+      if (gesture === "fist") {
+        // 握拳：整体压缩
+        toy.targetSqueeze = 1;
+
+        lastPalmGesture = "fist";
+
+        statusText.textContent = "握拳！捏捏被压扁了";
+
+      } else if (gesture === "open") {
+        // 张开：解除压缩
+        toy.targetSqueeze = 0;
+
+        // 从握拳切换到张开时弹跳一次
+        if (lastPalmGesture === "fist") {
+          triggerBounce();
+        }
+
+        lastPalmGesture = "open";
+
+        statusText.textContent = "张开手掌！捏捏弹起来了";
+      }
+
+    } else if (hands.length === 0) {
+      // 没有检测到手时，恢复整体状态
+      toy.targetSqueeze = 0;
+      lastPalmGesture = "unknown";
+
+      statusText.textContent = "请把手放进摄像头画面";
+
+    } else {
+      statusText.textContent = handCursor.visible
+        ? "食指戳一戳捏捏"
+        : "请伸出食指，或张开手掌再握拳";
+    }
+
+    // 没有检测到手时停止局部戳击
+    if (hands.length === 0) {
+      poke.active = false;
+      poke.targetStrength = 0;
     }
   }
 
@@ -432,7 +542,7 @@ function detectHands() {
 }
 
 // =====================================
-// 10. 网格三角形绘制
+// 11. 网格三角形绘制
 // =====================================
 
 function drawTriangle(source, sourcePoints, targetPoints) {
@@ -505,7 +615,7 @@ function drawTriangle(source, sourcePoints, targetPoints) {
 }
 
 // =====================================
-// 11. 绘制软胶玩偶
+// 12. 绘制软胶玩偶
 // =====================================
 
 function drawSquishy() {
@@ -519,8 +629,12 @@ function drawSquishy() {
 
   const points = [];
 
-  const scaleX = 1;
-  const scaleY = 1;
+  // 整体挤压和弹跳缩放
+  const overallScaleX =
+    (1 + toy.squeeze * 0.18) * toy.bounceScaleX;
+
+  const overallScaleY =
+    (1 - toy.squeeze * 0.28) * toy.bounceScaleY;
 
   const radius = Math.min(width, height) * poke.radius;
 
@@ -531,8 +645,16 @@ function drawSquishy() {
       const u = x / cols;
       const v = y / rows;
 
-      let dx = (u - 0.5) * width * scaleX;
-      let dy = (v - 0.5) * height * scaleY;
+      // 整体变形
+      let dx = (u - 0.5) * width * overallScaleX;
+      let dy = (v - 0.5) * height * overallScaleY;
+
+      // 弹跳时上下移动
+      dy += toy.bounceY;
+
+      // ---------------------------------
+      // 食指局部戳击变形
+      // ---------------------------------
 
       if (poke.strength > 0.01) {
         const px = (poke.x - 0.5) * width;
@@ -547,9 +669,11 @@ function drawSquishy() {
           -(r * r) / (2 * radius * radius)
         ) * poke.strength;
 
+        // 中心向内凹陷
         dx += vx * influence * 0.48;
         dy += vy * influence * 0.48;
 
+        // 周围轻微鼓起
         const ring = Math.exp(
           -Math.pow(r - radius * 0.85, 2) /
           (2 * Math.pow(radius * 0.20, 2))
@@ -568,6 +692,7 @@ function drawSquishy() {
     }
   }
 
+  // 绘制网格
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const p00 = points[y][x];
@@ -604,6 +729,10 @@ function drawSquishy() {
       );
     }
   }
+
+  // ---------------------------------
+  // 食指戳击的凹陷阴影
+  // ---------------------------------
 
   if (poke.strength > 0.01) {
     const px = toy.x + (poke.x - 0.5) * width;
@@ -647,13 +776,12 @@ function drawSquishy() {
 }
 
 // =====================================
-// 12. 小手光标
+// 13. 小手光标
 // =====================================
 
 function drawHandCursor() {
   if (!handCursor.visible) return;
 
-  // 适中速度平滑跟随
   handCursor.x = lerp(
     handCursor.x,
     handCursor.targetX,
@@ -666,7 +794,7 @@ function drawHandCursor() {
     0.20
   );
 
-  // 使用光标当前平滑位置同步戳击位置
+  // 同步戳击位置
   if (toyDrawWidth && toyDrawHeight) {
     const dx = (handCursor.x - toy.x) / toyDrawWidth + 0.5;
     const dy = (handCursor.y - toy.y) / toyDrawHeight + 0.5;
@@ -714,21 +842,18 @@ function drawHandCursor() {
 }
 
 // =====================================
-// 13. 桌面与玩偶渲染
+// 14. 更新整体弹跳和戳击
 // =====================================
 
-function draw() {
-  ctx.clearRect(0, 0, W, H);
+function updateAnimation() {
+  // 握拳压缩，张开恢复
+  toy.squeeze = lerp(
+    toy.squeeze,
+    toy.targetSqueeze,
+    toy.targetSqueeze > toy.squeeze ? 0.20 : 0.12
+  );
 
-  if (desktopImage.complete && desktopImage.naturalWidth > 0) {
-    ctx.drawImage(desktopImage, 0, 0, W, H);
-  }
-
-  toy.scaleX = 1;
-  toy.scaleY = 1;
-  toy.squeeze = 0;
-  toy.wobble = 0;
-
+  // 戳击凹陷渐变
   poke.strength = lerp(
     poke.strength,
     poke.active ? 1 : 0,
@@ -739,10 +864,46 @@ function draw() {
     poke.strength = 0;
   }
 
-  if (spriteReady) {
-    // 放大捏捏：最大尺寸从 390 调整到 520
-    const size = Math.min(W * 0.45, 520);
+  // 默认弹跳状态
+  toy.bounceY = 0;
+  toy.bounceScaleX = 1;
+  toy.bounceScaleY = 1;
 
+  if (!bounce.active) return;
+
+  const elapsed = performance.now() - bounce.startTime;
+  const progress = elapsed / bounce.duration;
+
+  if (progress >= 1) {
+    bounce.active = false;
+    return;
+  }
+
+  // 衰减振荡，模拟果冻弹跳
+  const fade = Math.exp(-elapsed / 260);
+  const wave = Math.sin(elapsed / 55) * fade;
+
+  toy.bounceY = -wave * 42;
+
+  toy.bounceScaleY = 1 + wave * 0.18;
+  toy.bounceScaleX = 1 - wave * 0.09;
+}
+
+// =====================================
+// 15. 桌面与玩偶渲染
+// =====================================
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  if (desktopImage.complete && desktopImage.naturalWidth > 0) {
+    ctx.drawImage(desktopImage, 0, 0, W, H);
+  }
+
+  updateAnimation();
+
+  if (spriteReady) {
+    const size = Math.min(W * 0.45, 520);
     const aspect = spriteCanvas.height / spriteCanvas.width;
 
     toyDrawWidth = size;
@@ -766,7 +927,7 @@ function draw() {
 }
 
 // =====================================
-// 14. 启动
+// 16. 启动
 // =====================================
 
 draw();
